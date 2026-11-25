@@ -8,6 +8,9 @@ namespace esphome
     {
         using namespace esphome::ecodan;
 
+        // Post-DHW monitoring window, allow more time for SUZ units.
+        const uint32_t after_dhw_monitoring_duration_s = 8 * 60UL;
+
         void Optimizer::on_feed_temp_change(float actual_flow_temp, OptimizerZone zone) {
             if (std::isnan(actual_flow_temp))
                 return;
@@ -28,14 +31,18 @@ namespace esphome
                 return;
             }
 
-
-            if (status.has_independent_zone_temps()) 
+            if (status.should_guard_primary_feed_temp()) {
+                if (zone != OptimizerZone::SINGLE)
+                    return;
+                zone = OptimizerZone::ZONE_1;
+            }
+            else if (status.has_independent_zone_temps())
             {
                 if (zone == OptimizerZone::SINGLE) {
                     return;
                 }
-            } 
-            else 
+            }
+            else
             {
                 if (zone != OptimizerZone::SINGLE) {
                     return;
@@ -58,11 +65,18 @@ namespace esphome
                     return;
 
                 // Trail already when nearly at the DHW target: within 1 °C of it.
+
+                float trail_ref = status.get_tank_temperature();
+                if (isnan(trail_ref))
+                    trail_ref = actual_flow_temp;
                 if (std::isnan(status.DhwFlowTemperatureSetPoint) ||
-                    (status.DhwFlowTemperatureSetPoint - actual_flow_temp) > 1.0f)
+                    (status.DhwFlowTemperatureSetPoint - trail_ref) > 1.0f)
                     return;
 
                 adjusted_flow += 0.5f;
+                ESP_LOGD(OPTIMIZER_TAG, "Z%d DHW: trailing flow %.2f°C (tank %.1f°C, feed %.1f°C, target %.1f°C)",
+                        (zone == OptimizerZone::ZONE_2) ? 2 : 1, adjusted_flow,
+                        status.get_tank_temperature(), actual_flow_temp, status.DhwFlowTemperatureSetPoint);
             }
             else if (post_dhw_window) {
                 const esphome::ecodan::Zone ez = (zone == OptimizerZone::ZONE_2)
@@ -72,7 +86,7 @@ namespace esphome
                     this->clear_dhw_follow_state_(status, zone);
                     return;
                 }
-                if (!status.is_heating_active() && !status.is_cooling_active()) {
+                if (!status.DefrostActive && !status.is_heating_active() && !status.is_cooling_active()) {
                     // no demand, restore saved setpoint
                     float restore_val = NAN;
                     if (zone == OptimizerZone::ZONE_2) {
@@ -101,13 +115,14 @@ namespace esphome
                 else if (status.is_heating_active())
                 {
                     // Trail only the DHW -> heating handover
-                    if (fabs(actual_flow_temp - current_flow_setpoint) < 1.0f)
+                    float step_feed = this->step_limit_feed(zone);
+                    if (isnan(step_feed) || fabs(step_feed - current_flow_setpoint) < 1.0f)
                         return;   // no stop risk: leave the setpoint alone
 
-                    float adjusted_target = actual_flow_temp - 0.5f;
+                    float adjusted_target = step_feed - 0.5f;
 
-                    ESP_LOGW(OPTIMIZER_TAG, "Heating/DHW flow adjust: %.2f°C to prevent compressor stop! (setpoint: %.2f°C is %.2f°C below actual feed temp)",
-                            adjusted_target, current_flow_setpoint, (actual_flow_temp - current_flow_setpoint));
+                    ESP_LOGW(OPTIMIZER_TAG, "Heating/DHW flow adjust: %.2f°C to prevent compressor stop! (setpoint: %.2f°C is %.2f°C below the step-limit feed reference)",
+                            adjusted_target, current_flow_setpoint, (step_feed - current_flow_setpoint));
 
                     adjusted_flow = adjusted_target;
                 }
@@ -118,12 +133,12 @@ namespace esphome
                     // does not apply, hands off.
                     return;
                 }
-            }   
+            }
             else {
                 bool cooling_mode = is_cooling_mode(status, zone);
-                adjusted_flow = enforce_step_limit(status, actual_flow_temp, current_flow_setpoint, cooling_mode);
+                adjusted_flow = enforce_step_limit(status, this->step_limit_feed(zone), current_flow_setpoint, cooling_mode);
             }
-    
+
             if (adjusted_flow != current_flow_setpoint)
             {
                 set_flow_temp(adjusted_flow, zone);
@@ -206,7 +221,7 @@ namespace esphome
             }
             return false;
         }
-        
+
         void Optimizer::on_compressor_stop()
         {
             auto &status = this->state_.ecodan_instance->get_status();
@@ -259,10 +274,10 @@ namespace esphome
                 }
             }
         }
-        
+
         void Optimizer::on_operation_mode_change(uint8_t new_mode, uint8_t previous_mode)
         {
-            if (new_mode == previous_mode) 
+            if (new_mode == previous_mode)
                 return;
 
             auto heating_mode = static_cast<uint8_t>(esphome::ecodan::Status::OperationMode::HEAT_ON);
@@ -299,7 +314,6 @@ namespace esphome
             if (dhw_to_heating) {
                 time_t current_timestamp = status.timestamp();
                 if (current_timestamp > 0) {
-                    const uint32_t after_dhw_monitoring_duration_s = 5 * 60UL;
                     this->dhw_post_run_expiration_ = (uint32_t)(current_timestamp + after_dhw_monitoring_duration_s);
                     ESP_LOGD(OPTIMIZER_TAG, "Setting monitor expiration to: %lu", this->dhw_post_run_expiration_);
                 }
@@ -360,8 +374,8 @@ namespace esphome
             }
         }
 
-        void Optimizer::on_defrost_state_change(bool x, bool x_previous) 
-        { 
+        void Optimizer::on_defrost_state_change(bool x, bool x_previous)
+        {
             // New defrost, store outside temp
             if (!x_previous && x)
             {
@@ -381,9 +395,9 @@ namespace esphome
                     state_before_defrost.locked_return_temp_z2_ = status.z2_return_temperature();
 
                 this->state_before_defrost_ = state_before_defrost;
-                ESP_LOGD(OPTIMIZER_TAG, "Defrost started. Locking states: outside temp: %.1f, hp return: %.1f, z1 return: %.1f, z2 return: %.1f for adaptive calculations.", 
+                ESP_LOGD(OPTIMIZER_TAG, "Defrost started. Locking states: outside temp: %.1f, hp return: %.1f, z1 return: %.1f, z2 return: %.1f for adaptive calculations.",
                     state_before_defrost.locked_outside_temp_, state_before_defrost.locked_return_temp_, state_before_defrost.locked_return_temp_z1_, state_before_defrost.locked_return_temp_z2_);
-                
+
             }
             // Defrost STOP
             else if (x_previous && !x)
@@ -396,7 +410,7 @@ namespace esphome
 
         void Optimizer::on_compressor_state_change(bool x, bool x_previous)
         {
-            if (millis() < 60000) 
+            if (millis() < 60000)
                 return;
 
             if (x_previous && !x)

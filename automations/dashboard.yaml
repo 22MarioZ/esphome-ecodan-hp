@@ -20,7 +20,7 @@
                 name: Defrost
               - entity: binary_sensor.ecodan_heatpump_short_cycle_lockout
                 name: Short cycle lockout
-              - entity: binary_sensor.ecodan_heatpump_boost
+              - entity: binary_sensor.ecodan_heatpump_short_cycle_predictive_boost_active
                 name: Predictive Boost Active
             hours_to_show: 6
             logarithmic_scale: false
@@ -53,12 +53,6 @@
                 name: Heating delivered
               - entity: sensor.ecodan_heatpump_heating_cop
                 name: Heating COP
-              - entity: sensor.ecodan_heatpump_cool_consumed
-                name: Cooling consumed
-              - entity: sensor.ecodan_heatpump_cool_delivered
-                name: Cooling delivered
-              - entity: sensor.ecodan_heatpump_cool_cop
-                name: Cooling COP
               - entity: sensor.ecodan_heatpump_dhw_consumed
                 name: DHW Consumed
               - entity: sensor.ecodan_heatpump_dhw_delivered
@@ -106,20 +100,6 @@
                       number.ecodan_heatpump_auto_adaptive_current_room_temperature_feedback_z1
                     name: Room Feedback z1
                 title: 'Auto Adaptive: Feedback Settings'
-              - type: conditional
-                conditions:
-                  - entity: select.ecodan_heatpump_selected_operating_mode
-                    state: Cool Flow Temperature
-                card:
-                  type: entities
-                  entities:
-                    - entity: >-
-                        number.ecodan_heatpump_auto_adaptive_min_cooling_flow_temperature
-                      name: Min. Cooling Flow Temperature
-                    - entity: >-
-                        number.ecodan_heatpump_auto_adaptive_cooling_smart_start_temp
-                      name: Smart start
-                  title: 'Auto Adaptive: Cooling'
           - type: grid
             square: false
             columns: 1
@@ -154,9 +134,6 @@
                     name: Server control
                   - entity: switch.ecodan_heatpump_server_control_prohibit_dhw
                     name: Server control - prohibit DHW
-                  - entity: >-
-                      switch.ecodan_heatpump_server_control_zone_1_prohibit_cooling
-                    name: Server control - zone 1 prohibit cooling
                   - entity: >-
                       switch.ecodan_heatpump_server_control_zone_1_prohibit_heating
                     name: Server control - zone 1 prohibit heating

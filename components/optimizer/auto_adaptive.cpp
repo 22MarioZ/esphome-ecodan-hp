@@ -234,9 +234,10 @@ namespace esphome
             float setpoint_bias = this->state_.auto_adaptive_setpoint_bias->state;
             if (isnan(setpoint_bias)) setpoint_bias = 0.0f;
 
-            auto feedback_src = (i == 0)
-                ? this->state_.temperature_feedback_source_z1->active_index().value_or(0)
-                : this->state_.temperature_feedback_source_z2->active_index().value_or(0);
+            auto *fb_src = (i == 0) ? this->state_.temperature_feedback_source_z1
+                                    : this->state_.temperature_feedback_source_z2;
+            auto feedback_src = (fb_src != nullptr && fb_src->has_state())
+                ? fb_src->active_index().value_or(0) : 0;
 
             ESP_LOGD(OPTIMIZER_TAG,
                 "Z%d src=%d room=%.1f target=%.1f flow=%.1f flow_rate=%.1f outside=%.1f bias=%.1f H=%d C=%d",
@@ -271,11 +272,12 @@ namespace esphome
                     cold_factor, actual_outside_temp,
                     zone_min, zone_max, error_factor, smart_boost);
 
-                if (this->is_post_dhw_window(status) &&
-                    std::fabs(actual_flow_temp - out_flow_heat) >= MAX_FEED_STEP_CHANGE)
+                float step_feed = this->step_limit_feed((i == 0) ? OptimizerZone::ZONE_1 : OptimizerZone::ZONE_2);
+                if (this->is_post_dhw_window(status) && !isnan(step_feed) &&
+                    std::fabs(step_feed - out_flow_heat) >= MAX_FEED_STEP_CHANGE)
                 {
                     // enforce_step_limit does invese of what we need, so custom stepper here
-                    float trailed = this->round_nearest(actual_flow_temp - 0.5f);
+                    float trailed = this->round_nearest(step_feed - 0.5f);
                     ESP_LOGI(OPTIMIZER_TAG,
                         "Z%d Post-DHW: trailing flow %.2f°C instead of target %.2f°C",
                         (i + 1), trailed, out_flow_heat);
@@ -386,7 +388,7 @@ namespace esphome
                 status.has_independent_zone_temps(), status.has_cooling(), cold_factor, prof.base_min_delta_t, prof.max_delta_t,
                 status.MultiZoneStatus, static_cast<uint8_t>(status.Operation));
 
-            auto max_zones = status.has_2zones() ? 2 : 1;
+            auto max_zones = (status.has_2zones() && this->state_.temperature_feedback_source_z2 != nullptr) ? 2 : 1;
 
             // Resolve per-zone flow limits
             float max_flow[2], min_flow[2];
@@ -399,7 +401,7 @@ namespace esphome
             max_flow[1] = max_flow[0];
             min_flow[1] = min_flow[0];
 
-            if (status.has_2zones()) {
+            if (max_zones > 1) {
                 max_flow[1] = this->state_.maximum_heating_flow_temp_z2->state;
                 min_flow[1] = this->state_.minimum_heating_flow_temp_z2->state;
                 if (min_flow[1] > max_flow[1]) {
@@ -427,7 +429,7 @@ namespace esphome
                         status.Zone1FlowTemperatureSetPoint != flows_heat[0])
                         set_flow_temp(flows_heat[0], OptimizerZone::ZONE_1);
 
-                    if (status.is_auto_adaptive_heating(esphome::ecodan::Zone::ZONE_2) &&
+                    if (max_zones > 1 && status.is_auto_adaptive_heating(esphome::ecodan::Zone::ZONE_2) &&
                         status.Zone2FlowTemperatureSetPoint != flows_heat[1])
                         set_flow_temp(flows_heat[1], OptimizerZone::ZONE_2);
 

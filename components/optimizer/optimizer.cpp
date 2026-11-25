@@ -11,7 +11,6 @@ namespace esphome
 
         Optimizer::Optimizer(OptimizerState state) : state_(state) {
 
-
             auto update_if_changed = [this](float &storage, float new_val, auto callback) {
                 if (std::isnan(new_val)) return;
                 if (std::isnan(storage) || std::abs(storage - new_val) > 0.01f) {
