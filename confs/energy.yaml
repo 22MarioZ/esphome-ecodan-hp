@@ -70,11 +70,13 @@ sensor:
               last_day = today;
             }
 
-            if (today != last_day) {
+            if (today > last_day) {
               id(total_heating_consumed) += x;
               id(last_heating_consumed_update_day) = today;
               ESP_LOGI("ecodan.trace", "heating_consumed day key %d -> %d, add %.2f, total %.2f", last_day, today, x, id(total_heating_consumed));
               id(sensor_heating_consumed_total).publish_state(id(total_heating_consumed));
+            } else if (today < last_day) {
+              id(last_heating_consumed_update_day) = today;
             }
 
     heating_delivered:
@@ -94,10 +96,12 @@ sensor:
               last_day = today;
             }
 
-            if (today != last_day) {
+            if (today > last_day) {
               id(total_heating_produced) += x;
               id(last_heating_produced_update_day) = today;
               id(sensor_heating_produced_total).publish_state(id(total_heating_produced));
+            } else if (today < last_day) {
+              id(last_heating_produced_update_day) = today;
             }
 
     dhw_consumed:
@@ -117,10 +121,12 @@ sensor:
               last_day = today;
             }
 
-            if (today != last_day) {
+            if (today > last_day) {
               id(total_dhw_consumed) += x;
               id(last_dhw_consumed_update_day) = today;
               id(sensor_dhw_consumed_total).publish_state(id(total_dhw_consumed));
+            } else if (today < last_day) {
+              id(last_dhw_consumed_update_day) = today;
             }
 
     dhw_delivered:
@@ -140,10 +146,12 @@ sensor:
               last_day = today;
             }
 
-            if (today != last_day) {
+            if (today > last_day) {
               id(total_dhw_produced) += x;
               id(last_dhw_produced_update_day) = today;
               id(sensor_dhw_produced_total).publish_state(id(total_dhw_produced));
+            } else if (today < last_day) {
+              id(last_dhw_produced_update_day) = today;
             }
 
   - platform: template

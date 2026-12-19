@@ -126,6 +126,11 @@ namespace ecodan
             break;
         case GetType::DATETIME_FIRMWARE:
             {
+                uint8_t hour = res[4], min = res[5], sec = res[6];
+                if (hour > 23) {
+                    hour = 23; min = 59; sec = 59;
+                    ESP_LOGI(TAG, "Controller clock hour out of range; clamping to 23:59:59");
+                }
                 if (res[1] + 100 != status.ControllerDateTime.tm_year || res[2] != status.ControllerDateTime.tm_mon + 1 || res[3] != status.ControllerDateTime.tm_mday) {
                     ESP_LOGI(TAG, "Date %04d-%02d-%02d, bytes %02X %02X %02X %02X %02X %02X %02X %02X, stored %04d-%02d-%02d",
                              2000 + res[1], res[2], res[3], res[1], res[2], res[3], res[4], res[5], res[6], res[7], res[8],
@@ -134,9 +139,9 @@ namespace ecodan
                 status.ControllerDateTime.tm_year = 100 + res[1];
                 status.ControllerDateTime.tm_mon = res[2] - 1;
                 status.ControllerDateTime.tm_mday = res[3];
-                status.ControllerDateTime.tm_hour = res[4];
-                status.ControllerDateTime.tm_min = res[5];
-                status.ControllerDateTime.tm_sec = res[6];                    
+                status.ControllerDateTime.tm_hour = hour;
+                status.ControllerDateTime.tm_min = min;
+                status.ControllerDateTime.tm_sec = sec;
                 status.ControllerDateTime.tm_isdst = -1; 
                 mktime(&status.ControllerDateTime);
 

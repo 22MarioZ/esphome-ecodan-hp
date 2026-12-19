@@ -373,6 +373,10 @@ namespace esphome
                 // only skip clamp during post dhw window
                 if (!this->is_post_dhw_window(status))
                     calculated = this->clamp_flow_temp(calculated, limits.min, limits.max);
+
+                const float oil_floor = this->oil_boost_floor_(zone);
+                if (!isnan(oil_floor) && calculated < oil_floor)
+                    calculated = std::min(oil_floor, limits.max);
             }
 
             return calculated;
