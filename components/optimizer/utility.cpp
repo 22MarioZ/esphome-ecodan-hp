@@ -1,7 +1,5 @@
 #include "optimizer.h"
 
-using std::isnan;
-
 namespace esphome
 {
     namespace optimizer
